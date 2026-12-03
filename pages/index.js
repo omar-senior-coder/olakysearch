@@ -12,7 +12,7 @@ export default function Home() {
           Olaky Search
         </h1>
 
-        {/* محرك بحث جوجل الرسمي المجاني المدمج */}
+        {/* محرك بحث جوجل الرسمي المدمج */}
         <div style={{ background: '#1e293b', padding: '25px', borderRadius: '12px', border: '1px solid #334155' }}>
           <script async src="https://cse.google.com/cse.js?cx=960faec7e7bf44a37"></script>
           <div className="gcse-search"></div>
