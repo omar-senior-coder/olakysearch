@@ -1,50 +1,53 @@
 export default async function handler(req, res) {
   const { q } = req.query;
-  if (!q) return res.status(400).json({ error: 'اكتب كلمة للبحث' });
+  if (!q) return res.status(400).json({ error: 'Please enter a search query' });
 
-  let results = [];
-
-  // 1. محاولة السحب من Mojeek (محرك بحث مستقل لا يحظر Vercel أبداً)
   try {
-    const mojeekRes = await fetch(`https://www.mojeek.com/search?q=${encodeURIComponent(q)}`, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Accept-Language': 'en-US,en;q=0.9,ar;q=0.8'
+    // استخدام محرك DuckDuckGo الفوري المخصص للبرمجيات بدون حظر
+    const response = await fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`);
+    const data = await response.json();
+
+    let results = [];
+
+    // جلب النتائج المرتبطة
+    if (data.RelatedTopics && data.RelatedTopics.length > 0) {
+      results = data.RelatedTopics
+        .filter(item => item.FirstURL && item.Text)
+        .map(item => ({
+          title: item.Text.split(' - ')[0] || item.Text,
+          url: item.FirstURL,
+          content: item.Text
+        }));
+    }
+
+    // إذا لم تتوفر نتائج، نجلب نتيجة مباشرة من ويكيبيديا الإنجليزية
+    if (results.length === 0) {
+      const wikiRes = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&format=json&origin=*`);
+      const wikiData = await wikiRes.json();
+      if (wikiData?.query?.search) {
+        results = wikiData.query.search.slice(0, 6).map(item => ({
+          title: item.title,
+          url: `https://en.wikipedia.org/wiki/${encodeURIComponent(item.title.replace(/ /g, '_'))}`,
+          content: item.snippet.replace(/<[^>]*>?/gm, '') + '...'
+        }));
       }
-    });
-    const html = await mojeekRes.text();
-    const itemRegex = /<a class="title" href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<p class="s">([\s\S]*?)<\/p>/g;
-    
-    for (const match of html.matchAll(itemRegex)) {
-      results.push({
-        url: match[1],
-        title: match[2].replace(/<[^>]*>?/gm, '').trim(),
-        content: match[3].replace(/<[^>]*>?/gm, '').trim()
+    }
+
+    if (results.length > 0) {
+      return res.status(200).json({ results });
+    } else {
+      return res.status(200).json({
+        results: [
+          {
+            title: `Search results for: ${q}`,
+            url: `https://duckduckgo.com/?q=${encodeURIComponent(q)}`,
+            content: 'Click here to view direct search results on the web.'
+          }
+        ]
       });
     }
-  } catch (e) {}
 
-  // 2. إضافة نتائج فورية من Wikipedia API (رسمي ومفتوح ومستحيل يتحظر)
-  try {
-    const isArabic = /[\u0600-\u06FF]/.test(q);
-    const wikiLang = isArabic ? 'ar' : 'en';
-    const wikiRes = await fetch(
-      `https://${wikiLang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&format=json&origin=*`
-    );
-    const wikiData = await wikiRes.json();
-    if (wikiData?.query?.search) {
-      const wikiResults = wikiData.query.search.slice(0, 5).map(item => ({
-        title: `${item.title} - Wikipedia`,
-        url: `https://${wikiLang}.wikipedia.org/wiki/${encodeURIComponent(item.title.replace(/ /g, '_'))}`,
-        content: item.snippet.replace(/<[^>]*>?/gm, '') + '...'
-      }));
-      results = [...results, ...wikiResults];
-    }
-  } catch (e) {}
-
-  if (results.length > 0) {
-    return res.status(200).json({ results });
+  } catch (error) {
+    return res.status(500).json({ error: 'Failed to connect to search services' });
   }
-
-  return res.status(500).json({ error: 'تعذر الاتصال بسيرفرات البحث حالياً' });
 }
